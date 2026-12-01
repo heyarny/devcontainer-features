@@ -21,6 +21,7 @@ image-wide paths so `codex` is available to all container users:
 | `installDir` | `/usr/local/bin` | Directory where the global `codex` command symlink is installed. |
 | `standaloneHome` | `/usr/local/share/codex` | Directory where standalone Codex release payloads are stored. |
 | `linkFolders` | empty | Optional folder link mappings. Target paths must resolve to absolute container paths. Omit this option when no folder links are needed. |
+| `systemConfigSource` | empty | Optional absolute container path to a trusted system config file visible at runtime. The feature creates `/etc/codex/config.toml` as a symlink during the image build. Codex loads it regardless of project trust. |
 | `configSyncSource` | empty | Optional absolute container path to a mounted `config.toml` file to sync bidirectionally with `$CODEX_HOME/config.toml`. Copy transactions use an advisory lock on the mounted source. Startup waits up to 15 seconds for the initial sync check, then continues while synchronization waits or retries as needed. Omit this option to disable config syncing. |
 
 The installer is vendored byte-for-byte from
@@ -47,6 +48,15 @@ Use the comma-separated string form for `linkFolders`. Each entry uses
 `name=target`. The `name` is created under `$CODEX_HOME`; `target` must resolve
 to an absolute container path.
 
+Set `systemConfigSource` to a trusted local file in the workspace, such as
+`${containerWorkspaceFolder}/.codex/desktop-config.local.toml`. Codex loads it
+as system defaults regardless of project trust. Keep the source personal and
+Git-ignored. It can become available after the image builds.
+
+Codex resolves relative file settings from `/etc/codex`. For companion files,
+use absolute container paths such as
+`model_instructions_file = "/workspace/instructions.md"`.
+
 At container start, the feature runs `/usr/local/share/codex/link-folders.sh`
 as the remote user. When `configSyncSource` is set, the entrypoint runs
 `/usr/local/share/codex/sync-config.sh --watch` as one foreground process and
@@ -60,31 +70,13 @@ synchronization baseline. The entrypoint restarts the watcher only after it
 exits; it does not run concurrent periodic reconciliations. Before startup, make
 the source resolve to a regular file that the remote user can read and write. If
 a live config already exists, leave the source empty or make its content match
-to avoid an initial conflict. Use this when you want a host-backed Codex config
-without mounting over Codex's live config path:
+to avoid an initial conflict.
 
 Keep `$CODEX_HOME/config.toml` as a regular container-local file. Config sync
 rejects a symlink at that live path instead of replacing the link. Copy
-transactions lock the mounted source file, so containers sharing that host file
-serialize updates; unchanged polling does not take the lock.
+transactions serialize writes by locking the configured source file.
 
-```jsonc
-{
-  "mounts": [
-    "source=${localEnv:HOME}/.codex/config_container.toml,target=/home/vscode/.codex_config.toml,type=bind"
-  ],
-  "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex:3.0.1": {
-      "configSyncSource": "/home/vscode/.codex_config.toml"
-    }
-  }
-}
-```
-
-Create `${HOME}/.codex/config_container.toml` on the host before starting the
-container. Single-file bind mounts require the source file to exist.
-
-The host placeholder may be empty. A missing configured source is never created;
+The source may be empty. A missing configured source is never created;
 the watcher waits and leaves the live config unchanged. An existing empty source
 is seeded from a nonempty live config, while a nonempty source seeds a missing or
 empty live config. Identical nonempty files become the watcher baseline. If both
@@ -100,7 +92,7 @@ the remaining nonempty version.
 ```jsonc
 {
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex:3.0.1": {
+    "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
       "version": "latest",
       "linkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions"
     }

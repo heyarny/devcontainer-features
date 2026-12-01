@@ -11,6 +11,7 @@ FEATURE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 codex_version="${CODEXVERSION-${VERSION:-latest}}"
 codex_link_folders="${CODEXLINKFOLDERS-}"
 codex_config_sync_source="${CONFIGSYNCSOURCE:-}"
+codex_system_config_source="${SYSTEMCONFIGSOURCE:-}"
 nvm_version="${NVM_VERSION:-v0.40.4}"
 node_version="${NODEVERSION-${NODE_VERSION:-24}}"
 npm_version="${NPMVERSION-${NPM_VERSION:-11.15.0}}"
@@ -49,6 +50,41 @@ fi
 if [ -n "${codex_config_sync_source}" ] && [[ "${codex_config_sync_source}" != /* ]]; then
     echo "configSyncSource must be an absolute container path." >&2
     exit 1
+fi
+
+case "${codex_system_config_source}" in
+    '') ;;
+    /etc/codex/config.toml|[!/]*)
+        echo "systemConfigSource must be an absolute container path other than /etc/codex/config.toml." >&2
+        exit 1
+        ;;
+    /*) ;;
+esac
+
+if [ -n "${codex_system_config_source}" ]; then
+    # Minimal Alpine images may only have BusyBox realpath without -m.
+    if command -v apk >/dev/null 2>&1 && ! realpath -m -- / >/dev/null 2>&1; then
+        apk add --no-cache coreutils
+        hash -r
+    fi
+
+    # The source may first appear at runtime. Check both the directory entry
+    # and the resolved target, since an existing config symlink can hide an alias.
+    system_config_dir="$(realpath -m -- /etc/codex)"
+    system_config_entry="${system_config_dir%/}/config.toml"
+    source_dir="$(realpath -m -- "$(dirname -- "${codex_system_config_source}")")"
+    source_entry="${source_dir%/}/$(basename -- "${codex_system_config_source}")"
+    source_target="$(realpath -m -- "${codex_system_config_source}")"
+    if [ "${source_entry}" = "${system_config_entry}" ] ||
+        [ "${source_target}" = "${system_config_entry}" ]; then
+        echo "systemConfigSource must not refer to /etc/codex/config.toml." >&2
+        exit 1
+    fi
+
+    if [ "$(readlink /etc/codex/config.toml 2>/dev/null || true)" != "${codex_system_config_source}" ]; then
+        mkdir -p /etc/codex
+        ln -sT "${codex_system_config_source}" /etc/codex/config.toml
+    fi
 fi
 
 export NVM_DIR="${NVM_DIR:-/usr/local/share/nvm}"

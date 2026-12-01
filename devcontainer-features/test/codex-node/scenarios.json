@@ -1,0 +1,12 @@
+{
+  "system_config_source": {
+    "image": "mcr.microsoft.com/devcontainers/base:noble",
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "features": {
+      "codex-node": {
+        "systemConfigSource": "${containerWorkspaceFolder}/codex-settings/config.toml"
+      }
+    }
+  }
+}

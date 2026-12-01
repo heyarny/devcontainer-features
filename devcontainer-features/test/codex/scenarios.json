@@ -18,5 +18,15 @@
         "configSyncSource": "/tmp/codex-custom-config.toml"
       }
     }
+  },
+  "system_config_source": {
+    "image": "mcr.microsoft.com/devcontainers/base:noble",
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+    "features": {
+      "codex": {
+        "systemConfigSource": "${containerWorkspaceFolder}/codex-settings/config.toml"
+      }
+    }
   }
 }

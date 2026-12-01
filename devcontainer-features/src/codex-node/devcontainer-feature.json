@@ -1,6 +1,6 @@
 {
   "id": "codex-node",
-  "version": "2.3.2",
+  "version": "2.4.0",
   "name": "OpenAI Codex with Node.js",
   "description": "Installs Node.js, npm, the OpenAI Codex CLI, and optionally links Codex state folders into the workspace.",
   "documentationURL": "https://containers.dev/implementors/features/",
@@ -25,6 +25,11 @@
       "type": "string",
       "default": "",
       "description": "Optional folder link mappings. Target paths must resolve to absolute container paths. Omit this option when no folder links are needed."
+    },
+    "systemConfigSource": {
+      "type": "string",
+      "default": "",
+      "description": "Optional absolute container path to a trusted system config file visible at runtime. Creates /etc/codex/config.toml as a symlink at image build time. Codex loads it regardless of project trust."
     },
     "configSyncSource": {
       "type": "string",

@@ -8,9 +8,8 @@ The `codex` feature installs the standalone OpenAI Codex CLI globally without
 Node.js or npm. The `codex-node` feature installs Node.js, npm, and the npm-based
 OpenAI Codex CLI. Both support folder linking: selected folders under
 `$CODEX_HOME` can be symlinked to project-local folders after the workspace
-mount is available. This is useful for keeping Codex state, such as `sessions`
-and `archived_sessions`, inside the project host workspace instead of only
-inside the container home.
+mount is available. Active and archived sessions can persist together in the
+project host workspace.
 
 ## Features
 
@@ -24,10 +23,10 @@ inside the container home.
   password or key.
 - Both Codex Features support apt-based and Alpine-based Microsoft Dev
   Container base images.
-- `codex` supports `version`, `installDir`, `standaloneHome`, `linkFolders`, and
-  `configSyncSource`.
+- `codex` supports `version`, `installDir`, `standaloneHome`, `linkFolders`,
+  `systemConfigSource`, and `configSyncSource`.
 - `codex-node` supports `codexVersion`, `nodeVersion`, `npmVersion`,
-  `codexLinkFolders`, and `configSyncSource`.
+  `codexLinkFolders`, `systemConfigSource`, and `configSyncSource`.
 - Runs folder linking at startup and supervises one foreground config sync
   watcher when `configSyncSource` is configured.
 
@@ -38,7 +37,7 @@ Install standalone Codex and link workspace-backed state folders:
 ```jsonc
 {
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex:3.0.1": {
+    "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
       "version": "latest",
       "linkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions"
     }
@@ -51,7 +50,7 @@ Install npm-based Codex with Node.js and workspace-backed state folders:
 ```jsonc
 {
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex-node:2.3.2": {
+    "ghcr.io/heyarny/devcontainer-features/codex-node:2.4.0": {
       "codexVersion": "latest",
       "codexLinkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions"
     }
@@ -67,7 +66,7 @@ Add `agent-sandbox` alongside either Codex Feature to install `bubblewrap`:
   // Uncomment only if Docker blocks bwrap from creating user namespaces.
   // "runArgs": ["--security-opt=seccomp=unconfined"],
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex:3.0.1": {},
+    "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {},
     "ghcr.io/heyarny/devcontainer-features/agent-sandbox:1": {}
   }
 }
@@ -104,7 +103,8 @@ The folder-link options in the Codex examples create links like:
 ```
 
 Use comma-separated strings for folder-link options. Some Dev Container clients
-serialize arrays differently.
+serialize arrays differently. Keep both session directories on the same mount
+so Codex can move sessions between them when archiving or unarchiving.
 
 When the container starts, each feature runs folder linking as the remote user.
 When `configSyncSource` is configured, the entrypoint starts one foreground
@@ -129,6 +129,7 @@ or make its content match to avoid an initial conflict.
 | `installDir` | `/usr/local/bin` | Directory where the global `codex` command symlink is installed. |
 | `standaloneHome` | `/usr/local/share/codex` | Directory where standalone Codex release payloads are stored. |
 | `linkFolders` | empty | Optional folder mappings. Target paths must resolve to absolute container paths. Omit this option when no folder links are needed. |
+| `systemConfigSource` | empty | Optional absolute container path to a trusted system config file visible at runtime. The feature creates `/etc/codex/config.toml` as a symlink during the image build. Codex loads it regardless of project trust. |
 | `configSyncSource` | empty | Optional absolute container path to a mounted `config.toml` file to sync bidirectionally with `$CODEX_HOME/config.toml`. Copy transactions use an advisory lock on the mounted source. Startup waits up to 15 seconds for the initial sync check, then continues while synchronization waits or retries as needed. Omit this option to disable config syncing. |
 
 The standalone `codex` feature vendors the official installer served from
@@ -159,6 +160,7 @@ set explicitly.
 | `nodeVersion` | `24` | Node.js version or nvm alias to install. |
 | `npmVersion` | `11.15.0` | npm version or dist-tag to install. Use `bundled` or `none` to keep the npm version included with Node.js. |
 | `codexLinkFolders` | empty | Optional folder mappings. Target paths must resolve to absolute container paths. Omit this option when no folder links are needed. |
+| `systemConfigSource` | empty | Optional absolute container path to a trusted system config file visible at runtime. The feature creates `/etc/codex/config.toml` as a symlink during the image build. Codex loads it regardless of project trust. |
 | `configSyncSource` | empty | Optional absolute container path to a mounted `config.toml` file to sync bidirectionally with `$CODEX_HOME/config.toml`. Copy transactions use an advisory lock on the mounted source. Startup waits up to 15 seconds for the initial sync check, then continues while synchronization waits or retries as needed. Omit this option to disable config syncing. |
 
 On apt-based images, `nodeVersion` is installed with nvm and can be a semver
@@ -220,41 +222,94 @@ Each developer can remove their local registration from a macOS host terminal:
 Inside the Linux container, the macOS-only helper exits successfully without
 making changes.
 
-## Codex Config Mounting
+## Devcontainer Codex configuration
 
-Avoid binding `config.toml` directly to `/home/vscode/.codex/config.toml`.
-Recent Codex versions persist config changes by replacing the config file, and
-replacing a path that is itself a bind-mounted file can fail. Do not bind the
-whole `/home/vscode/.codex` directory either, because Codex also keeps runtime
-state there.
+Create `.codex/desktop-config.local.toml` in the host checkout. The existing
+workspace mount exposes it in the container, and the Codex Feature links it
+to `/etc/codex/config.toml` through `systemConfigSource`. The source can be
+absent when the image builds.
 
-Instead, bind the host config file at a separate path and keep
-`/home/vscode/.codex/config.toml` as a normal container-local file. Config sync
-rejects a symlink at the live config path instead of replacing the link during
-an atomic update. Copy transactions lock the mounted source file, so containers
-sharing that host file serialize updates; unchanged polling does not take the
-lock. Let the feature sync the two files in both directions:
+Codex loads this file as system defaults regardless of project trust. Keep it
+Git-ignored and use a file you manage and trust. Use tracked `.codex/config.toml`
+for team settings that should follow Codex's normal project trust rules.
+
+The `workspace-edit` permission profile allows workspace edits and public
+network access. Codex settings, `.git`, and `.devcontainer` stay read-only to
+sandboxed commands. Save the following profile in `desktop-config.local.toml`
+to use it in the example container.
+
+```toml
+default_permissions = "workspace-edit"
+
+[features]
+network_proxy = true
+
+[permissions.workspace-edit]
+description = "Edit the workspace while protecting Codex settings and local secrets."
+extends = ":workspace"
+
+[permissions.workspace-edit.filesystem]
+":root" = "deny"
+":minimal" = "read"
+glob_scan_max_depth = 6
+
+[permissions.workspace-edit.filesystem.":workspace_roots"]
+".devcontainer" = "read"
+".env" = "deny"
+".env.*" = "deny"
+"**/.env" = "deny"
+"**/.env.*" = "deny"
+"**/*.env" = "deny"
+
+[permissions.workspace-edit.network]
+enabled = true
+
+[permissions.workspace-edit.network.domains]
+"*" = "allow"
+```
+
+Remove the legacy `sandbox_mode` setting and `[sandbox_workspace_write]` table
+from the local config if present. A loaded `sandbox_mode` takes precedence
+over permission profiles. Keep your existing approval, web search, and model
+or provider settings.
+
+The example links both session directories into the workspace, where Git ignores
+them.
+
+The profile extends Codex's built-in `:workspace` permissions and uses the
+network proxy to enforce its network rule. The `"*"` rule allows public network
+destinations; replace it with specific domains if you need a narrower policy.
+Codex permission profiles are currently beta. [OpenAI's permissions documentation](https://learn.chatgpt.com/docs/permissions)
+
+On Docker Desktop, the example uses `seccomp=unconfined` so bubblewrap can create
+the namespaces needed to enforce the profile. This changes the Docker seccomp
+setting for the whole container; Codex still applies its profile to sandboxed
+commands.
+
+## Codex system defaults
+
+Both Codex features support this setup. Use standalone `codex:3.1.0` or
+`codex-node:2.4.0` and set `systemConfigSource` to the absolute path of your
+local config inside the workspace mount.
 
 ```jsonc
 {
-  "mounts": [
-    "source=${localEnv:HOME}/.codex/config_container.toml,target=/home/vscode/.codex_config.toml,type=bind",
-    "source=${localEnv:HOME}/.codex/auth.json,target=/home/vscode/.codex/auth.json,type=bind,readonly",
-    "source=${localEnv:HOME}/.codex/skills,target=/home/vscode/.codex/skills,type=bind",
-    "source=${localEnv:HOME}/.codex/plugins,target=/home/vscode/.codex/plugins,type=bind"
-  ],
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex:3.0.1": {
-      "configSyncSource": "/home/vscode/.codex_config.toml"
+    "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
+      "systemConfigSource": "${containerWorkspaceFolder}/.codex/desktop-config.local.toml"
     }
   }
 }
 ```
 
-Create `${HOME}/.codex/config_container.toml` on the host before starting the
-container. Single-file bind mounts require the source file to exist.
+Codex sees file replacements on the next config load. It resolves relative file
+settings from `/etc/codex`. Use an absolute container path for companion files,
+such as `model_instructions_file = "/workspace/instructions.md"`.
 
-An empty placeholder is safe. Initial reconciliation follows these rules:
+## Optional config reconciliation
+
+`configSyncSource` is available for containers that explicitly configure a
+separate source file. Initial reconciliation follows these rules:
 
 - If the configured source is missing, it is never created; the watcher waits
   and leaves the live config unchanged.
@@ -278,8 +333,8 @@ remaining nonempty version.
 The default publish target is GHCR:
 
 ```text
-ghcr.io/heyarny/devcontainer-features/codex:3.0.1
-ghcr.io/heyarny/devcontainer-features/codex-node:2.3.2
+ghcr.io/heyarny/devcontainer-features/codex:3.1.0
+ghcr.io/heyarny/devcontainer-features/codex-node:2.4.0
 ghcr.io/heyarny/devcontainer-features/agent-sandbox:1.0.0
 ghcr.io/heyarny/devcontainer-features/just-sshd:1.0.0
 ```

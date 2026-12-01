@@ -16,6 +16,7 @@ needed.
 | `nodeVersion` | `24` | Node.js version or nvm alias to install. |
 | `npmVersion` | `11.15.0` | npm version or dist-tag to install. Use `bundled` or `none` to keep the npm version included with Node.js. |
 | `codexLinkFolders` | empty | Optional folder mappings. Target paths must resolve to absolute container paths. Omit this option when no folder links are needed. |
+| `systemConfigSource` | empty | Optional absolute container path to a trusted system config file visible at runtime. The feature creates `/etc/codex/config.toml` as a symlink during the image build. Codex loads it regardless of project trust. |
 | `configSyncSource` | empty | Optional absolute container path to a mounted `config.toml` file to sync bidirectionally with `$CODEX_HOME/config.toml`. Copy transactions use an advisory lock on the mounted source. Startup waits up to 15 seconds for the initial sync check, then continues while synchronization waits or retries as needed. Omit this option to disable config syncing. |
 
 On apt-based images, `nodeVersion` is installed with nvm and can be a semver
@@ -28,6 +29,15 @@ Dev Container tools; arrays may be serialized differently by different clients.
 
 Each `codexLinkFolders` entry uses `name=target`. The `name` is created under
 `$CODEX_HOME`. The `target` must resolve to an absolute container path.
+
+Set `systemConfigSource` to a trusted local file in the workspace, such as
+`${containerWorkspaceFolder}/.codex/desktop-config.local.toml`. Codex loads it
+as system defaults regardless of project trust. Keep the source personal and
+Git-ignored. It can become available after the image builds.
+
+Codex resolves relative file settings from `/etc/codex`. For companion files,
+use absolute container paths such as
+`model_instructions_file = "/workspace/instructions.md"`.
 
 At container start, the feature runs
 `/usr/local/share/codex-node/link-folders.sh` as the remote user. When
@@ -43,31 +53,13 @@ synchronization baseline. The entrypoint restarts the watcher only after it
 exits; it does not run concurrent periodic reconciliations. Before startup, make
 the source resolve to a regular file that the remote user can read and write. If
 a live config already exists, leave the source empty or make its content match
-to avoid an initial conflict. Use this when you want a host-backed Codex config
-without mounting over Codex's live config path:
+to avoid an initial conflict.
 
 Keep `$CODEX_HOME/config.toml` as a regular container-local file. Config sync
 rejects a symlink at that live path instead of replacing the link. Copy
-transactions lock the mounted source file, so containers sharing that host file
-serialize updates; unchanged polling does not take the lock.
+transactions serialize writes by locking the configured source file.
 
-```jsonc
-{
-  "mounts": [
-    "source=${localEnv:HOME}/.codex/config_container.toml,target=/home/vscode/.codex_config.toml,type=bind"
-  ],
-  "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex-node:2.3.2": {
-      "configSyncSource": "/home/vscode/.codex_config.toml"
-    }
-  }
-}
-```
-
-Create `${HOME}/.codex/config_container.toml` on the host before starting the
-container. Single-file bind mounts require the source file to exist.
-
-The host placeholder may be empty. A missing configured source is never created;
+The source may be empty. A missing configured source is never created;
 the watcher waits and leaves the live config unchanged. An existing empty source
 is seeded from a nonempty live config, while a nonempty source seeds a missing or
 empty live config. Identical nonempty files become the watcher baseline. If both
@@ -95,7 +87,7 @@ Install Codex and link workspace-backed state folders:
 ```jsonc
 {
   "features": {
-    "ghcr.io/heyarny/devcontainer-features/codex-node:2.3.2": {
+    "ghcr.io/heyarny/devcontainer-features/codex-node:2.4.0": {
       "codexVersion": "latest",
       "codexLinkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions"
     }

@@ -3,6 +3,8 @@
     "name": "Devcontainer Features",
     // Without Dockerfile or Docker Compose file.
     "image": "mcr.microsoft.com/devcontainers/base:noble",
+    // Bubblewrap needs user namespaces to enforce Codex permission profiles here.
+    "runArgs": ["--security-opt=seccomp=unconfined"],
     "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached",
 
     // Or use a Dockerfile or Docker Compose file. More info: https://containers.dev/guide/dockerfile
@@ -20,7 +22,6 @@
         "source=${localEnv:HOME}/.gitconfig,target=/home/vscode/.gitconfig,type=bind,readonly",
 
         // Codex
-        "source=${localEnv:HOME}/.codex/config_container.toml,target=/home/vscode/.codex_config.toml,type=bind", // Sync this file to Codex's live config path after startup.
         "source=${localEnv:HOME}/.codex/auth.json,target=/home/vscode/.codex/auth.json,type=bind,readonly",
         "source=${localEnv:HOME}/.codex/skills,target=/home/vscode/.codex/skills,type=bind", // Share installed Codex skills.
         "source=${localEnv:HOME}/.codex/plugins,target=/home/vscode/.codex/plugins,type=bind" // Share installed Codex plugins.
@@ -33,14 +34,10 @@
         "LC_ALL": "C.UTF-8"
     },
     "features": {
-        "ghcr.io/devcontainers/features/docker-outside-of-docker:latest": {
-            "moby": "false"
-        },
         "ghcr.io/heyarny/devcontainer-features/just-sshd:1": {},
-        "ghcr.io/heyarny/devcontainer-features/codex:3": {
-            "version": "0.147.0",
+        "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
             "linkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions",
-            "configSyncSource": "/home/vscode/.codex_config.toml"
+            "systemConfigSource": "${containerWorkspaceFolder}/.codex/desktop-config.local.toml"
         }
     },
     // Configure tool-specific properties.

@@ -1,5 +1,8 @@
 .devcontainer/.devpod-internal/
 .DS_Store
-.codex/
+.codex/sessions/
+.codex/archived_sessions/
+.codex/desktop-config.local.toml
 .devcontainer/devcontainer-lock.json
 .devcontainer/local-features/
+code_review_issues.md
