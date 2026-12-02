@@ -17,6 +17,7 @@
     // ],
 
     "workspaceFolder": "/workspace",
+    "initializeCommand": [".devcontainer/copy-codex-config.sh"],
     "mounts": [
         // Git
         "source=${localEnv:HOME}/.gitconfig,target=/home/vscode/.gitconfig,type=bind,readonly",
@@ -37,7 +38,7 @@
         "ghcr.io/heyarny/devcontainer-features/just-sshd:1": {},
         "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
             "linkFolders": "sessions=${containerWorkspaceFolder}/.codex/sessions,archived_sessions=${containerWorkspaceFolder}/.codex/archived_sessions",
-            "systemConfigSource": "${containerWorkspaceFolder}/.codex/desktop-config.local.toml"
+            "systemConfigSource": "${containerWorkspaceFolder}/.codex/config.local.toml"
         }
     },
     // Configure tool-specific properties.

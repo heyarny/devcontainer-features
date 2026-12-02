@@ -49,7 +49,7 @@ Use the comma-separated string form for `linkFolders`. Each entry uses
 to an absolute container path.
 
 Set `systemConfigSource` to a trusted local file in the workspace, such as
-`${containerWorkspaceFolder}/.codex/desktop-config.local.toml`. Codex loads it
+`${containerWorkspaceFolder}/.codex/config.local.toml`. Codex loads it
 as system defaults regardless of project trust. Keep the source personal and
 Git-ignored. It can become available after the image builds.
 

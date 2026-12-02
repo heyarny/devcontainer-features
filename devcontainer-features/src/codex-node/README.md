@@ -31,7 +31,7 @@ Each `codexLinkFolders` entry uses `name=target`. The `name` is created under
 `$CODEX_HOME`. The `target` must resolve to an absolute container path.
 
 Set `systemConfigSource` to a trusted local file in the workspace, such as
-`${containerWorkspaceFolder}/.codex/desktop-config.local.toml`. Codex loads it
+`${containerWorkspaceFolder}/.codex/config.local.toml`. Codex loads it
 as system defaults regardless of project trust. Keep the source personal and
 Git-ignored. It can become available after the image builds.
 

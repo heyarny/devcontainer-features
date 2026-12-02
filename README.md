@@ -224,10 +224,23 @@ making changes.
 
 ## Devcontainer Codex configuration
 
-Create `.codex/desktop-config.local.toml` in the host checkout. The existing
-workspace mount exposes it in the container, and the Codex Feature links it
-to `/etc/codex/config.toml` through `systemConfigSource`. The source can be
-absent when the image builds.
+On startup, `initializeCommand` runs `.devcontainer/copy-codex-config.sh` on the
+host. The script copies `~/.codex/config.toml` to a temporary file and renames it
+to `.codex/config.local.toml`. A missing or empty host config leaves the workspace
+copy untouched. If the refresh fails and the previous copy is readable and
+nonempty, the script warns and keeps using it. Run the script on the host to
+refresh manually. Use an editor that saves atomically when editing the host
+config by hand so the copy always reads a complete file.
+
+The workspace mount exposes the copy in the container, and the Codex Feature
+links it to `/etc/codex/config.toml` through `systemConfigSource`. Paths in the
+copied config, such as `model_instructions_file`, must work inside the container.
+To manage a container-specific config yourself, create `.codex/skip-config-copy`
+and edit `.codex/config.local.toml` in the checkout. Remove the marker to resume
+copying from the host.
+
+Rebuild an existing devcontainer after changing `systemConfigSource` so the
+Feature installs the symlink to the configured path.
 
 Codex loads this file as system defaults regardless of project trust. Keep it
 Git-ignored and use a file you manage and trust. Use tracked `.codex/config.toml`
@@ -235,8 +248,8 @@ for team settings that should follow Codex's normal project trust rules.
 
 The `workspace-edit` permission profile allows workspace edits and public
 network access. Codex settings, `.git`, and `.devcontainer` stay read-only to
-sandboxed commands. Save the following profile in `desktop-config.local.toml`
-to use it in the example container.
+sandboxed commands. Add the following profile to the host config to include it
+in the startup copy.
 
 ```toml
 default_permissions = "workspace-edit"
@@ -269,7 +282,7 @@ enabled = true
 ```
 
 Remove the legacy `sandbox_mode` setting and `[sandbox_workspace_write]` table
-from the local config if present. A loaded `sandbox_mode` takes precedence
+from the host config if present. A loaded `sandbox_mode` takes precedence
 over permission profiles. Keep your existing approval, web search, and model
 or provider settings.
 
@@ -296,7 +309,7 @@ local config inside the workspace mount.
 {
   "features": {
     "ghcr.io/heyarny/devcontainer-features/codex:3.1.0": {
-      "systemConfigSource": "${containerWorkspaceFolder}/.codex/desktop-config.local.toml"
+      "systemConfigSource": "${containerWorkspaceFolder}/.codex/config.local.toml"
     }
   }
 }

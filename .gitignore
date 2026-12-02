@@ -2,7 +2,9 @@
 .DS_Store
 .codex/sessions/
 .codex/archived_sessions/
-.codex/desktop-config.local.toml
+/.codex/config.local.toml
+/.codex/.config.local.toml.*
+/.codex/skip-config-copy
 .devcontainer/devcontainer-lock.json
 .devcontainer/local-features/
 code_review_issues.md
