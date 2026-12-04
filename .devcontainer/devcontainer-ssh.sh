@@ -14,6 +14,7 @@ readonly SSH_ROOT="${HOME}/.ssh"
 readonly MANAGED_DIR="${SSH_ROOT}/devcontainers"
 readonly SSH_CONFIG="${SSH_ROOT}/config"
 readonly INCLUDE_LINE="Include ~/.ssh/devcontainers/*.conf"
+readonly CONTAINER_WAIT_SECONDS=300
 
 usage() {
     cat >&2 <<'EOF'
@@ -21,7 +22,7 @@ Usage: .devcontainer/devcontainer-ssh.sh <command> [options]
 
 Commands:
   register    Create or update a portless SSH alias.
-  proxy       Start/find the dev container and relay SSH over docker exec.
+  proxy       Reuse or start a container; wait five minutes if missing.
   resolve     Print the normalized SSH host without changing anything.
   status      Show the derived SSH alias and matching running container.
   unregister  Remove the derived SSH alias.
@@ -174,33 +175,162 @@ select_running_container() {
     local workspace="$1"
     local container_ids
 
-    container_ids="$(running_container_ids "${workspace}")"
+    if ! container_ids="$(running_container_ids "${workspace}")"; then
+        echo "Cannot query Docker for Dev Containers in ${workspace}." >&2
+        return 3
+    fi
     if [[ -z "${container_ids}" ]]; then
         return 1
     fi
     if [[ "${container_ids}" == *$'\n'* ]]; then
-        echo "Multiple running Dev Containers match ${workspace}:" >&2
-        printf '%s\n' "${container_ids}" >&2
-        return 2
+        # docker ps lists the newest container first, which is the useful
+        # choice after a rebuild leaves older containers running.
+        container_ids="${container_ids%%$'\n'*}"
+        echo "Multiple running Dev Containers match ${workspace}; using newest (${container_ids:0:12})." >&2
     fi
 
     printf '%s\n' "${container_ids}"
 }
 
+select_stopped_container() {
+    local workspace="$1"
+    local container_ids
+
+    if ! container_ids="$(docker ps --all --quiet \
+        --filter "label=devcontainer.local_folder=${workspace}" \
+        --filter 'status=exited' </dev/null)"; then
+        echo "Cannot query stopped Dev Containers in ${workspace}." >&2
+        return 3
+    fi
+    if [[ -z "${container_ids}" ]]; then
+        return 1
+    fi
+
+    printf '%s\n' "${container_ids%%$'\n'*}"
+}
+
+start_stopped_container() {
+    local workspace="$1"
+    local container_id
+    local select_status
+
+    if container_id="$(select_stopped_container "${workspace}")"; then
+        # Another reconnect may start it, or VS Code may remove it meanwhile.
+        docker start "${container_id}" >/dev/null 2>&1 || true
+        if container_id="$(select_running_container "${workspace}")"; then
+            printf '%s\n' "${container_id}"
+            return 0
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                return "${select_status}"
+            fi
+        fi
+        if select_stopped_container "${workspace}" >/dev/null; then
+            echo "Could not start the stopped Dev Container in ${workspace}." >&2
+            return 3
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                return "${select_status}"
+            fi
+        fi
+        return 1
+    else
+        select_status=$?
+        return "${select_status}"
+    fi
+}
+
+wait_for_running_container() {
+    local workspace="$1"
+    local container_id
+    local select_status
+    local attempt
+
+    # Give VS Code five minutes to replace a missing container during a rebuild.
+    for ((attempt = 0; attempt <= CONTAINER_WAIT_SECONDS / 2; attempt++)); do
+        if container_id="$(select_running_container "${workspace}")"; then
+            printf '%s\n' "${container_id}"
+            return 0
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                return "${select_status}"
+            fi
+        fi
+        if container_id="$(start_stopped_container "${workspace}")"; then
+            printf '%s\n' "${container_id}"
+            return 0
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                return "${select_status}"
+            fi
+        fi
+
+        if (( attempt < CONTAINER_WAIT_SECONDS / 2 )); then
+            sleep 2
+        fi
+    done
+    return 1
+}
+
 start_container() {
     local workspace="$1"
-    local log_file
 
     require_command devcontainer
-    log_file="$(mktemp -t devcontainer-ssh-up.XXXXXX)"
-    if ! devcontainer up \
-        --workspace-folder "${workspace}" \
-        --log-format json >"${log_file}" 2>&1; then
-        cat "${log_file}" >&2
-        rm -f "${log_file}"
-        exit 1
-    fi
-    rm -f "${log_file}"
+    devcontainer up --workspace-folder "${workspace}" >/dev/null 9>&-
+}
+
+start_container_if_missing() {
+    local workspace="$1"
+    local container_id
+    local select_status
+    local lock_file
+
+    require_command lockf
+    lock_file="${TMPDIR:-/tmp}/devcontainer-ssh-$(printf '%s' "${workspace}" | md5 -q).lock"
+
+    # Hold the workspace lock while checking and, if needed, starting it.
+    (
+        if ! lockf -s 9; then
+            echo "Cannot lock Dev Container startup for ${workspace}." >&2
+            exit 1
+        fi
+        if container_id="$(select_running_container "${workspace}")"; then
+            printf '%s\n' "${container_id}"
+            exit 0
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                exit "${select_status}"
+            fi
+        fi
+        if container_id="$(start_stopped_container "${workspace}")"; then
+            printf '%s\n' "${container_id}"
+            exit 0
+        else
+            select_status=$?
+            if [[ "${select_status}" -ne 1 ]]; then
+                exit "${select_status}"
+            fi
+        fi
+        if ! start_container "${workspace}"; then
+            # VS Code may win a concurrent start for the fixed container name.
+            if ! container_id="$(wait_for_running_container "${workspace}")"; then
+                echo "Could not start the Dev Container for ${workspace}." >&2
+                exit 1
+            fi
+            printf '%s\n' "${container_id}"
+            exit 0
+        fi
+        if ! container_id="$(select_running_container "${workspace}")"; then
+            echo "Could not find a running Dev Container for ${workspace} after startup." >&2
+            exit 1
+        fi
+        printf '%s\n' "${container_id}"
+    ) 9>"${lock_file}"
 }
 
 register_host() {
@@ -269,18 +399,14 @@ proxy_connection() {
 
     workspace="$(canonical_workspace "${workspace}")"
 
-    if container_id="$(select_running_container "${workspace}")"; then
+    if container_id="$(wait_for_running_container "${workspace}")"; then
         :
     else
         select_status=$?
         if [[ "${select_status}" -ne 1 ]]; then
             exit "${select_status}"
         fi
-        start_container "${workspace}"
-        if ! container_id="$(select_running_container "${workspace}")"; then
-            echo "Could not find the running '${declared_hostname}' Dev Container after startup." >&2
-            exit 1
-        fi
+        container_id="$(start_container_if_missing "${workspace}")"
     fi
 
     if ! docker exec --user root "${container_id}" test -x /usr/sbin/sshd </dev/null; then
